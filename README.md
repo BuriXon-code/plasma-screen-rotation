@@ -10,6 +10,9 @@ The project contains three independent components:
 
 The components can be installed separately or together.
 
+>[!NOTE]  
+> The 3 components mentioned above are independent of one another and do not require each other to be installed.  
+
 ## Important: tested environment and compatibility
 
 This project has been tested by its author on one machine only:
