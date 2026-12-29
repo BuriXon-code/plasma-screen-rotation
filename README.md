@@ -56,6 +56,9 @@ The `rotation` command can:
 - set the display to one of four orientations;
 - display the current policy and orientation.
 
+>[!TIP]  
+> An interesting and certainly useful addition would be a keyboard shortcut that executes `rotation next` (or similar commands) to make switching between display modes easier.  
+
 ### Plasma widget
 
 ![Plasmoid Tray Icon Menu](./some-screenshots/panel_menu.png)
@@ -80,6 +83,9 @@ Two handler variants are available:
 
 - **Standard** — uses `/usr/bin/python3`.
 - **Glass-compatible** — uses a dedicated interpreter executable named `/usr/bin/rotation-handler-python`, allowing Glass Force Blur rules to target this handler without matching ordinary Python applications.
+
+>[!NOTE]  
+> The script intelligently checks the current orientation and tilt/rotation direction of the screen to ensure the button is always displayed in the bottom-left corner.  
 
 ## Installation
 
