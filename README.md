@@ -45,6 +45,8 @@ This project has been tested by its author on one machine only:
 
 ### Command-line utility
 
+![Command and notification example](./some-screenshots/command_and_notification.png)
+
 The `rotation` command can:
 
 - cycle through the three automatic rotation policies;
@@ -56,6 +58,8 @@ The `rotation` command can:
 
 ### Plasma widget
 
+![Plasmoid Tray Icon Menu](./some-screenshots/panel_menu.png)
+
 The **Screen Rotation** widget provides:
 
 - Tablet mode only, Disabled, and Always enabled policies;
@@ -63,6 +67,8 @@ The **Screen Rotation** widget provides:
 - a status display for the current policy and orientation.
 
 ### Rotation suggestion button
+
+![Rotation button example](./some-screenshots/button_rotate.png)
 
 The button handler monitors the automatic rotation policy. It starts `monitor-sensor` only while the policy is set to `never` (automatic rotation disabled), and stops the sensor process when that policy changes.
 
