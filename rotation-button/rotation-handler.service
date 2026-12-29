@@ -1,3 +1,17 @@
+#
+# File: rotation-handler.service
+# Project: Plasma Screen Rotation
+# Description: User-level systemd service for the rotation handler.
+# Author: Kamil BuriXon Burek
+# Copyright (C) 2026 Kamil BuriXon Burek
+# License: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+
 [Unit]
 Description=BuriXon Screen Rotation Handler
 PartOf=graphical-session.target
