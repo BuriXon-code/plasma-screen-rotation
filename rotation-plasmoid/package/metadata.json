@@ -1,0 +1,21 @@
+
+{
+	"KPackageStructure": "Plasma/Applet",
+	"KPlugin": {
+		"Id": "dev.burixon.screenrotation",
+		"Name": "Screen Rotation",
+		"Description": "Control screen auto-rotation and orientation",
+		"Icon": "preferences-desktop-display",
+		"Version": "1.0.0",
+		"License": "GPL-3.0-or-later",
+		"Category": "System Information",
+		"Authors": [
+			{
+				"Name": "BuriXon",
+				"Email": "admin@burixon.dev"
+			}
+		]
+	},
+	"X-Plasma-API-Minimum-Version": "6.0",
+	"X-Plasma-NotificationAreaCategory": "Hardware"
+}

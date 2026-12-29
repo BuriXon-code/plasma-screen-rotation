@@ -1,0 +1,253 @@
+#!/usr/bin/python3
+
+import re
+import subprocess
+import sys
+
+from PyQt6.QtCore import QObject, QProcess, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtQml import QQmlApplicationEngine
+
+OUTPUT = "eDP-1"
+KSCREEN = "/usr/bin/kscreen-doctor"
+SENSOR = "/usr/bin/monitor-sensor"
+QML = "/usr/share/rotation-handler/overlay.qml"
+
+ROTATIONS = {
+	"normal": "normal",
+	"right-up": "right",
+	"bottom-up": "inverted",
+	"left-up": "left"
+}
+
+ROTATION_VALUES = {
+	1: "normal",
+	2: "left",
+	4: "inverted",
+	8: "right"
+}
+
+
+class Bridge(QObject):
+	showRequested = pyqtSignal(str, str)
+	hideRequested = pyqtSignal()
+
+	def __init__(self, controller):
+		super().__init__()
+		self.controller = controller
+
+	@pyqtProperty(str, constant=False)
+	def targetRotation(self):
+		return self.controller.target or "normal"
+
+	@pyqtSlot()
+	def activate(self):
+		self.controller.activate()
+
+	@pyqtSlot()
+	def expired(self):
+		self.controller.expired()
+
+
+class RotationHandler:
+	def __init__(self):
+		self.policy = None
+		self.orientation = None
+		self.target = None
+		self.buffer = ""
+		self.sensor = None
+
+		self.bridge = Bridge(self)
+		self.engine = QQmlApplicationEngine()
+		self.engine.rootContext().setContextProperty("handler", self.bridge)
+		self.engine.load(QUrl.fromLocalFile(QML))
+
+		if not self.engine.rootObjects():
+			raise RuntimeError("Unable to load overlay.qml")
+
+
+		self.poll_timer = QTimer()
+		self.poll_timer.timeout.connect(self.check_policy)
+		self.poll_timer.start(1000)
+
+		self.restart_timer = QTimer()
+		self.restart_timer.setSingleShot(True)
+		self.restart_timer.timeout.connect(self.start_sensor)
+
+		self.check_policy()
+
+	def read_state(self):
+		try:
+			result = subprocess.run(
+				[KSCREEN, "-o"],
+				capture_output=True,
+				text=True,
+				timeout=3
+			)
+		except (OSError, subprocess.TimeoutExpired):
+			return None, None
+
+		clean = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
+
+		policy_match = re.search(
+			r"Auto Rotate Policy:\s*(\w+)",
+			clean
+		)
+
+		rotation_match = re.search(
+			r"Rotation:\s*(\d+)",
+			clean
+		)
+
+		policy = policy_match.group(1).lower() if policy_match else None
+		rotation = ROTATION_VALUES.get(int(rotation_match.group(1))) if rotation_match else None
+
+		return policy, rotation
+
+	def check_policy(self):
+		policy, rotation = self.read_state()
+		self.policy = policy
+
+		if policy != "never":
+			self.stop_sensor()
+			self.hide_overlay()
+			return
+
+		if self.sensor is None or self.sensor.state() == QProcess.ProcessState.NotRunning:
+			self.start_sensor()
+
+	def start_sensor(self):
+		if self.policy != "never":
+			return
+
+		if self.sensor is not None and self.sensor.state() != QProcess.ProcessState.NotRunning:
+			return
+
+		self.buffer = ""
+		self.sensor = QProcess()
+		self.sensor.readyReadStandardOutput.connect(self.read_sensor)
+		self.sensor.finished.connect(self.sensor_finished)
+		self.sensor.start(SENSOR)
+
+	def stop_sensor(self):
+		self.restart_timer.stop()
+
+		if self.sensor is not None and self.sensor.state() != QProcess.ProcessState.NotRunning:
+			self.sensor.kill()
+			self.sensor.waitForFinished(1000)
+
+		self.sensor = None
+		self.buffer = ""
+
+	def sensor_finished(self):
+		self.sensor = None
+
+		if self.policy == "never":
+			self.restart_timer.start(1500)
+
+	def read_sensor(self):
+		if self.sensor is None:
+			return
+
+		self.buffer += bytes(self.sensor.readAllStandardOutput()).decode(errors="replace")
+
+		while "\n" in self.buffer:
+			line, self.buffer = self.buffer.split("\n", 1)
+
+			match = re.search(
+				r"(?:Accelerometer orientation changed:|Has accelerometer \(orientation:)\s*(normal|right-up|left-up|bottom-up)",
+				line
+			)
+
+			if match:
+				self.orientation_changed(match.group(1))
+
+	def orientation_changed(self, orientation):
+		self.orientation = orientation
+
+		if self.policy != "never":
+			return
+
+		target = ROTATIONS.get(orientation)
+
+		if target is None:
+			return
+
+		policy, current = self.read_state()
+
+		if policy != "never":
+			self.check_policy()
+			return
+
+		if target == current:
+			self.hide_overlay()
+			return
+
+		self.target = target
+		self.bridge.showRequested.emit(target, current)
+
+	def hide_overlay(self):
+		self.target = None
+		self.bridge.hideRequested.emit()
+
+	def activate(self):
+		if self.policy != "never" or self.target is None:
+			self.hide_overlay()
+			return
+
+		policy, current = self.read_state()
+
+		if policy != "never":
+			self.check_policy()
+			return
+
+		if self.orientation is None:
+			self.hide_overlay()
+			return
+
+		target = ROTATIONS.get(self.orientation)
+
+		if target is None:
+			self.hide_overlay()
+			return
+
+		if target != current:
+			try:
+				result = subprocess.run(
+					[KSCREEN, f"output.{OUTPUT}.rotation.{target}"],
+					capture_output=True,
+					text=True,
+					timeout=5
+				)
+
+				if result.returncode != 0:
+					print(result.stderr.strip(), file=sys.stderr)
+			except (OSError, subprocess.TimeoutExpired) as error:
+				print(str(error), file=sys.stderr)
+
+		self.hide_overlay()
+
+	def expired(self):
+		self.target = None
+
+
+def main():
+	app = QGuiApplication(sys.argv)
+	QGuiApplication.setDesktopFileName("dev.burixon.rotation-handler")
+
+	app.setApplicationName("rotation-handler")
+	app.setApplicationDisplayName("Rotation Handler")
+	app.setQuitOnLastWindowClosed(False)
+
+	try:
+		handler = RotationHandler()
+	except Exception as error:
+		print(str(error), file=sys.stderr)
+		return 1
+
+	app.aboutToQuit.connect(handler.stop_sensor)
+	return app.exec()
+
+
+if __name__ == "__main__":
+	sys.exit(main())

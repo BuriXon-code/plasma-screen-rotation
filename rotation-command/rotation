@@ -1,0 +1,245 @@
+#!/usr/bin/python3
+
+import os
+import re
+import sys
+import subprocess
+
+OUTPUT = "eDP-1"
+KSCREEN = "/usr/bin/kscreen-doctor"
+NOTIFY = "/usr/bin/notify-send"
+GDBUS = "/usr/bin/gdbus"
+
+ID_FILE = os.path.join(
+	os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
+	"rotation-notification-id"
+)
+
+POLICIES = {
+	"inTabletMode": "Tablet mode only",
+	"never": "Disabled",
+	"always": "Always enabled"
+}
+
+ROTATIONS = {
+	"normal": ("Landscape", 1),
+	"left": ("Portrait (left)", 2),
+	"inverted": ("Landscape (flipped)", 4),
+	"right": ("Portrait (right)", 8)
+}
+
+POLICY_ICONS = {
+	"inTabletMode": "object-rotate-right",
+	"never": "object-locked",
+	"always": "view-refresh"
+}
+
+ROTATION_ICONS = {
+	"normal": "video-display",
+	"left": "object-rotate-left",
+	"inverted": "object-flip-vertical",
+	"right": "object-rotate-right"
+}
+
+ROTATION_VALUES = {
+	value[1]: key
+	for key, value in ROTATIONS.items()
+}
+
+CYCLE = ["inTabletMode", "never", "always"]
+
+
+def run(command):
+	return subprocess.run(
+		command,
+		capture_output=True,
+		text=True,
+		check=True
+	)
+
+
+def get_state():
+	try:
+		result = run([KSCREEN, "-o"])
+
+		output = re.sub(
+			r'\x1b\[[0-?]*[ -/]*[@-~]',
+			'',
+			result.stdout
+		)
+
+		policy = re.search(
+			r"Auto Rotate Policy:\s*(\w+)",
+			output
+		)
+
+		rotation = re.search(
+			r"Rotation:\s*(\d+)",
+			output
+		)
+
+		if not policy or not rotation:
+			return None
+
+		return {
+			"policy": policy.group(1),
+			"rotation": ROTATION_VALUES.get(int(rotation.group(1)))
+		}
+
+	except (OSError, subprocess.SubprocessError):
+		return None
+
+
+def notify(icon, message):
+	notification_id = ""
+
+	try:
+		if os.path.isfile(ID_FILE):
+			with open(ID_FILE, "r") as file:
+				notification_id = file.read().strip()
+
+		if notification_id.isdigit():
+			subprocess.run(
+				[
+					GDBUS,
+					"call",
+					"--session",
+					"--dest", "org.freedesktop.Notifications",
+					"--object-path", "/org/freedesktop/Notifications",
+					"--method", "org.freedesktop.Notifications.CloseNotification",
+					notification_id
+				],
+				stdout=subprocess.DEVNULL,
+				stderr=subprocess.DEVNULL
+			)
+
+		result = run([
+			NOTIFY,
+			"-p",
+			"-a", "ThinkPad Controls",
+			"-i", icon,
+			"Screen Rotation",
+			message
+		])
+
+		new_id = result.stdout.strip()
+
+		if new_id.isdigit():
+			with open(ID_FILE, "w") as file:
+				file.write(new_id)
+		elif os.path.exists(ID_FILE):
+			os.remove(ID_FILE)
+
+	except (OSError, subprocess.SubprocessError):
+		pass
+
+
+def apply_setting(argument, icon, message):
+	try:
+		run([KSCREEN, f"output.{OUTPUT}.{argument}"])
+		notify(icon, message)
+		return True
+
+	except subprocess.CalledProcessError:
+		notify("dialog-error", "Failed to change screen settings")
+		return False
+
+	except OSError:
+		return False
+
+
+def set_policy(policy):
+	if policy not in POLICIES:
+		return False
+
+	return apply_setting(
+		f"autoRotatePolicy.{policy}",
+		POLICY_ICONS[policy],
+		f"Auto-rotation: {POLICIES[policy]}"
+	)
+
+
+def set_rotation(rotation):
+	if rotation not in ROTATIONS:
+		return False
+
+	name = ROTATIONS[rotation][0]
+
+	return apply_setting(
+		f"rotation.{rotation}",
+		ROTATION_ICONS[rotation],
+		f"Orientation: {name}"
+	)
+
+def print_status():
+	state = get_state()
+
+	if not state:
+		print("Unable to read screen settings")
+		return 1
+
+	policy = state["policy"]
+	rotation = state["rotation"]
+
+	print(POLICIES.get(policy, f"Unknown policy: {policy}"))
+
+	if rotation:
+		print(f"Orientation: {ROTATIONS[rotation][0]}")
+	else:
+		print("Orientation: Unknown")
+
+	return 0
+
+
+def next_policy():
+	state = get_state()
+
+	if not state or state["policy"] not in CYCLE:
+		print("Unable to determine current policy")
+		return 1
+
+	index = CYCLE.index(state["policy"])
+	target = CYCLE[(index + 1) % len(CYCLE)]
+
+	if set_policy(target):
+		print(f"ON - {POLICIES[target]}")
+		return 0
+
+	print("Failed to change rotation policy")
+	return 1
+
+
+def main(args):
+	if not args or args[0] == "next":
+		return next_policy()
+
+	command = args[0]
+
+	if command == "status":
+		return print_status()
+
+	if command == "tablet":
+		return 0 if set_policy("inTabletMode") else 1
+
+	if command == "off":
+		return 0 if set_policy("never") else 1
+
+	if command == "always":
+		return 0 if set_policy("always") else 1
+
+	if command in ROTATIONS:
+		return 0 if set_rotation(command) else 1
+
+	if command == "orientation" and len(args) == 2:
+		return 0 if set_rotation(args[1]) else 1
+
+	print(
+		"Usage: rotation [next|status|tablet|off|always|"
+		"normal|left|right|inverted|orientation NAME]"
+	)
+
+	return 1
+
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv[1:]))

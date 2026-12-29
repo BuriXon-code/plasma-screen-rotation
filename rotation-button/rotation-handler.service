@@ -1,0 +1,13 @@
+[Unit]
+Description=BuriXon Screen Rotation Handler
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/rotation-handler
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
