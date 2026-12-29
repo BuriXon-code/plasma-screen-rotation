@@ -106,31 +106,30 @@ confirm_environment() {
 run_with_spinner() {
 	local message="$1"
 	shift
-	local frames='|/-\\'
+	local frames=('⡿' '⣟' '⣯' '⣷' '⣾' '⣽' '⣻' '⢿')
 	local i=0
 	local status=0
 
-	printf '%s ' "$message"
 	"$@" >"$LOG_FILE" 2>&1 &
 	SPINNER_PID=$!
 
 	while kill -0 "$SPINNER_PID" 2>/dev/null; do
-		printf '\r%s %s' "$message" "${frames:i++%4:1}"
-		sleep 0.15
+		printf '\r\e[1;36m%s\e[0m %s\e[K' "${frames[i++%${#frames[@]}]}" "$message"
+		sleep 0.1
 	done
 
 	wait "$SPINNER_PID" || status=$?
 	SPINNER_PID=""
 
 	if ((status != 0)); then
-		printf '\r%s FAILED\n' "$message"
+		printf '\r\e[1;31m✗\e[0m %s FAILED\e[K\n' "$message"
 		printf '\n%sThe operation failed. The relevant output is shown below.%s\n' "$RED" "$RESET"
 		cat "$LOG_FILE"
 		printf '\nFull log: %s\n' "$LOG_FILE"
 		return "$status"
 	fi
 
-	printf '\r%s done\n' "$message"
+	printf '\r\e[1;32m✓\e[0m %s done\e[K\n' "$message"
 }
 
 install_packages() {
